@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LinX-BAN // WhatsApp Forensics</title>
+<style>
+:root{
+  --bg:#04070a; --ink:#d6ffe4; --dim:#5d7f6d; --line:rgba(0,255,140,.18);
+  --acc:#00ff88; --bad:#ff2d55; --warn:#ffb300; --panel:rgba(4,12,8,.82);
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--bg); color:var(--ink); font-family:var(--mono);
+  font-size:14px; line-height:1.55; overflow-x:hidden;
+  display:flex; align-items:center; justify-content:center; padding:28px 16px;
+}
+#matrix{position:fixed; inset:0; z-index:0; opacity:.30}
+.scan{
+  position:fixed; inset:0; z-index:1; pointer-events:none;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.32) 0 1px,transparent 1px 3px);
+  mix-blend-mode:multiply;
+}
+.vig{
+  position:fixed; inset:0; z-index:1; pointer-events:none;
+  background:radial-gradient(ellipse at 50% 45%,transparent 40%,rgba(0,0,0,.85) 100%);
+}
+.wrap{position:relative; z-index:2; width:100%; max-width:560px}
+header{margin-bottom:18px}
+.logo{
+  font-size:26px; letter-spacing:.22em; font-weight:700; color:var(--acc);
+  text-shadow:0 0 14px rgba(0,255,136,.45);
+}
+.logo b{color:var(--ink); font-weight:400}
+.sub{font-size:11px; letter-spacing:.28em; text-transform:uppercase; color:var(--dim); margin-top:4px}
+.chip{
+  display:inline-block; margin-top:9px; font-size:10.5px; letter-spacing:.06em;
+  color:var(--dim); border:1px solid var(--line); border-radius:2px; padding:2px 7px;
+  background:rgba(0,255,136,.04);
+}
+.card{
+  border:1px solid var(--line); background:var(--panel); padding:16px;
+  backdrop-filter:blur(3px);
+}
+.f{display:block; font-size:10.5px; letter-spacing:.24em; text-transform:uppercase; color:var(--dim); margin-bottom:7px}
+.row{display:flex; align-items:center; border:1px solid var(--line); background:rgba(0,0,0,.45)}
+.row span{padding:0 10px; color:var(--acc); font-weight:700}
+.row input{
+  flex:1; background:none; border:0; outline:none; color:var(--ink);
+  font-family:var(--mono); font-size:16px; letter-spacing:.06em; padding:11px 0;
+}
+.row input::placeholder{color:#2f4b3d}
+.run{
+  width:100%; margin-top:12px; padding:11px; cursor:pointer;
+  background:var(--acc); color:#02160c; border:0; border-radius:2px;
+  font-family:var(--mono); font-size:12px; font-weight:700;
+  letter-spacing:.22em; text-transform:uppercase;
+}
+.run:hover{filter:brightness(1.12)}
+.run:disabled{opacity:.45; cursor:progress}
+.log{margin-top:11px; font-size:11.5px; color:var(--dim); min-height:16px}
+.log div{animation:in .18s ease-out}
+.log .e{color:var(--bad)} .log .k{color:var(--warn)} .log .g{color:var(--acc)}
+@keyframes in{from{opacity:0; transform:translateX(-3px)} to{opacity:1; transform:none}}
+
+.result{margin-top:14px; border:1px solid var(--line); background:var(--panel); display:none}
+.result.on{display:block; animation:in .25s ease-out}
+.result-head{
+  display:flex; justify-content:space-between; align-items:flex-start;
+  gap:12px; padding:13px; border-bottom:1px solid var(--line);
+}
+.case{font-size:9.5px; letter-spacing:.24em; text-transform:uppercase; color:var(--dim)}
+.case b{display:block; margin-top:3px; font-size:12px; letter-spacing:.1em; color:var(--ink)}
+.stamp{
+  transform:rotate(-4deg); border:2px solid var(--dim); padding:6px 12px;
+  text-align:center; border-radius:2px; min-width:150px;
+}
+.stamp.bad{border-color:var(--bad); color:var(--bad); box-shadow:0 0 18px rgba(255,45,85,.28)}
+.stamp.ok{border-color:var(--acc); color:var(--acc); box-shadow:0 0 18px rgba(0,255,136,.22)}
+.stamp.warn{border-color:var(--warn); color:var(--warn)}
+.stamp .n{display:block; font-size:12.5px; letter-spacing:.05em}
+.stamp .t{display:block; font-size:10px; letter-spacing:.2em; text-transform:uppercase; margin-top:3px}
+.result-body{padding:13px}
+.result-body div{display:flex; justify-content:space-between; gap:12px; padding:4px 0; border-bottom:1px dotted rgba(0,255,136,.10)}
+.result-body div:last-child{border:0}
+.k{font-size:10px; letter-spacing:.2em; text-transform:uppercase; color:var(--dim)}
+.v{font-size:12.5px; text-align:right; word-break:break-word}
+.v.bad{color:var(--bad)} .v.ok{color:var(--acc)} .v.warn{color:var(--warn)}
+.desc{padding:0 13px 13px; font-size:12px; color:#9dc4b0}
+.acts{display:flex; flex-wrap:wrap; gap:8px; padding:0 13px 13px}
+.acts button{
+  background:none; border:1px solid var(--line); color:var(--ink);
+  font-family:var(--mono); font-size:10.5px; letter-spacing:.14em;
+  text-transform:uppercase; padding:7px 11px; cursor:pointer; border-radius:2px;
+}
+.acts button:hover{border-color:var(--acc); color:var(--acc)}
+.acts button.pri{border-color:var(--acc); color:var(--acc)}
+pre#rawBox{
+  display:none; margin:0 13px 13px; padding:10px; max-height:180px; overflow:auto;
+  background:rgba(0,0,0,.55); border:1px solid var(--line); font-size:11px;
+  color:#8fb3a2; white-space:pre-wrap; word-break:break-all;
+}
+pre#rawBox.on{display:block}
+footer{margin-top:16px; font-size:10px; letter-spacing:.22em; text-transform:uppercase; color:var(--dim); text-align:center}
+footer b{color:var(--acc); font-weight:400}
+.glitch{position:relative}
+.glitch::before,.glitch::after{
+  content:attr(data-t); position:absolute; left:0; top:0; width:100%; opacity:.7;
+}
+.glitch::before{color:#00e5ff; transform:translate(-1px,0); clip-path:inset(0 0 55% 0)}
+.glitch::after{color:#ff2d55; transform:translate(1px,0); clip-path:inset(58% 0 0 0)}
+</style>
+</head>
+<body>
+<canvas id="matrix"></canvas>
+<div class="scan"></div>
+<div class="vig"></div>
+
+<div class="wrap">
+  <header>
+    <h1 class="logo glitch" data-t="LinX-BAN">LinX<b>-</b>BAN</h1>
+    <div class="sub">WhatsApp account forensics</div>
+    <div class="chip">relay · /api/checkban</div>
+  </header>
+
+  <div class="card">
+    <label class="f" for="phone">Target number</label>
+    <div class="row">
+      <span>+</span>
+      <input id="phone" type="text" inputmode="numeric" autocomplete="off"
+             spellcheck="false" placeholder="46707664510">
+    </div>
+    <button class="run" id="run">Run check</button>
+    <div class="log" id="log"></div>
+  </div>
+
+  <div class="result" id="result">
+    <div class="result-head">
+      <div class="case">Case file<b id="caseId">--</b></div>
+      <div class="stamp" id="stamp">
+        <span class="n" id="stampNum">--</span>
+        <span class="t" id="stampTxt">--</span>
+      </div>
+    </div>
+    <div class="result-body">
+      <div><span class="k">Status</span><span class="v" id="vStatus">--</span></div>
+      <div><span class="k">Account</span><span class="v" id="vAccount">--</span></div>
+      <div><span class="k">Access</span><span class="v" id="vAccess">--</span></div>
+      <div><span class="k">Reason</span><span class="v" id="vReason">--</span></div>
+      <div><span class="k">Ban time</span><span class="v" id="vBan">--</span></div>
+      <div><span class="k">Appeal time</span><span class="v" id="vAppeal">--</span></div>
+      <div><span class="k">Checked</span><span class="v" id="vStamp">--</span></div>
+    </div>
+    <div class="desc" id="desc"></div>
+    <div class="acts">
+      <button id="copyBtn">Copy verdict</button>
+      <button id="againBtn">Re-run</button>
+      <button id="curlBtn">Copy as cURL</button>
+      <button id="rawBtn">Raw response</button>
+      <button id="freeBtn" class="pri">Open /free</button>
+    </div>
+    <pre id="rawBox"></pre>
+  </div>
+
+  <footer>Powered by <b>LinX-BAN</b></footer>
+</div>
+
+<script>
+/* ---------- transport: our own function, key stays server-side ---------- */
+const LOCAL = "/api/checkban";
+const HOP = 9000, TOTAL = 20000;
+
+const $ = id => document.getElementById(id);
+const logEl = $("log");
+const digits = s => String(s || "").replace(/\D/g, "");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const caseId = () => "LXB-" + Math.random().toString(36).toUpperCase().slice(2, 7) +
+                     "-" + Math.random().toString(36).toUpperCase().slice(2, 5);
+const fmt = t => (t && Number(t) > 0) ? new Date(Number(t) * 1000).toLocaleString() : "—";
+
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch { return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch {} }
+};
+
+function log(msg, cls){
+  try {
+    const d = document.createElement("div");
+    d.textContent = msg; if (cls) d.className = cls;
+    logEl.appendChild(d);
+    while (logEl.childNodes.length > 8) logEl.removeChild(logEl.firstChild);
+  } catch {}
+}
+
+/* ---------- matrix ---------- */
+(function rain(){
+  try {
+    const c = $("matrix"), x = c.getContext("2d");
+    const g = "01ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉ<>[]{}/\\|=+*#";
+    let cols, drops;
+    function size(){
+      c.width = innerWidth; c.height = innerHeight;
+      cols = Math.floor(c.width / 15) || 1;
+      drops = Array(cols).fill(0).map(() => Math.random() * c.height / 16);
+    }
+    size(); addEventListener("resize", size);
+    (function step(){
+      x.fillStyle = "rgba(4,7,10,.09)";
+      x.fillRect(0, 0, c.width, c.height);
+      x.font = "13px monospace";
+      for (let i = 0; i < cols; i++){
+        const ch = g[(Math.random() * g.length) | 0];
+        x.fillStyle = Math.random() > .975 ? "#c8ffe2" : "#1f9c62";
+        x.fillText(ch, i * 15, drops[i] * 16);
+        if (drops[i] * 16 > c.height && Math.random() > .975) drops[i] = 0;
+        drops[i]++;
+      }
+      setTimeout(step, 52);
+    })();
+  } catch {}
+})();
+
+/* ---------- the call ---------- */
+async function check(number){
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), HOP);
+  try {
+    const r = await fetch(LOCAL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ number }),
+      signal: ctl.signal
+    });
+    const txt = await r.text();
+    let json = null;
+    try { json = JSON.parse(txt); } catch {}
+    return { status: r.status, ok: r.ok, txt, json };
+  } finally { clearTimeout(timer); }
+}
+
+/* ---------- interpretation ---------- */
+const asBool = v => typeof v === "boolean" ? v : null;
+
+function interpret(j){
+  if (!j || typeof j !== "object") return "UNKNOWN";
+  const b = asBool(j.banned) ?? asBool(j.is_banned) ?? asBool(j.ban) ?? asBool(j.mod_ban);
+  if (b === true) return "BANNED";
+  if (b === false){
+    const reg = asBool(j.registered) ?? asBool(j.exists);
+    return reg === false ? "NOT_REGISTERED" : "ACTIVE";
+  }
+  const s = String(j.status ?? j.state ?? j.result ?? j.verdict ?? "").toLowerCase();
+  if (!s) return "UNKNOWN";
+  if (/not.?reg|no.?account|not.?found|inexist/.test(s)) return "NOT_REGISTERED";
+  if (/ban|terminat|suspend|block/.test(s)) return "BANNED";
+  if (/active|clean|clear|valid|live|ok/.test(s)) return "ACTIVE";
+  return "UNKNOWN";
+}
+
+const MAP = {
+  ACTIVE: { status:"ACTIVE", account:"VALID", access:"GRANTED", cls:"ok",
+    stamp:"Cleared by LinX-BAN",
+    note:"Number resolves to a live WhatsApp account. No suspension flag on the record." },
+  BANNED: { status:"BANNED", account:"SUSPENDED", access:"DENIED", cls:"bad",
+    stamp:"Terminated by LinX-BAN",
+    note:"Account is suspended by WhatsApp. Registration no longer resolves — access revoked." },
+  NOT_REGISTERED: { status:"NOT REGISTERED", account:"NOT FOUND", access:"N/A", cls:"warn",
+    stamp:"No record — LinX-BAN",
+    note:"Number is not registered on WhatsApp at all. Nothing to terminate." },
+  UNKNOWN: { status:"UNRESOLVED", account:"UNKNOWN", access:"UNKNOWN", cls:"warn",
+    stamp:"Indeterminate — LinX-BAN",
+    note:"The relay answered but the body matched no known field. Raw body is below." }
+};
+
+let busy = false, last = null;
+
+function paint(kind, phone, data, txt){
+  const m = MAP[kind];
+  $("stamp").className = "stamp " + m.cls;
+  $("stampNum").textContent = "+" + phone;
+  $("stampTxt").textContent = m.stamp;
+  $("vStatus").textContent = m.status; $("vStatus").className = "v " + m.cls;
+  $("vAccount").textContent = m.account;
+  $("vAccess").textContent = m.access; $("vAccess").className = "v " + m.cls;
+  $("vReason").textContent = (data && data.reason) || "—";
+  $("vBan").textContent = fmt(data && data.ban_time);
+  $("vAppeal").textContent = fmt(data && data.appeal_time);
+  $("vStamp").textContent = new Date().toLocaleString();
+  $("desc").textContent = m.note;
+  $("rawBox").textContent = txt || "(empty body)";
+  $("result").classList.add("on");
+  last = { kind, phone };
+}
+
+function paintError(msg){
+  $("stamp").className = "stamp bad";
+  $("stampNum").textContent = "--";
+  $("stampTxt").textContent = "Link failure";
+  $("vStatus").textContent = "ERROR"; $("vStatus").className = "v bad";
+  $("vAccount").textContent = "—"; $("vAccess").textContent = "—";
+  $("vReason").textContent = msg; $("vBan").textContent = "—";
+  $("vAppeal").textContent = "—"; $("vStamp").textContent = new Date().toLocaleString();
+  $("desc").textContent = location.protocol === "file:"
+    ? "Opened as a file, so there is no function to call. Use the deployed Netlify URL."
+    : "The relay did not answer. Check the function log in Netlify.";
+  $("result").classList.add("on");
+}
+
+/* ---------- run ---------- */
+async function run(){
+  if (busy) return;
+  const phone = digits($("phone").value);
+  logEl.innerHTML = "";
+  if (phone.length < 7 || phone.length > 15){ log("! 7–15 digits, country code included", "e"); return; }
+  store.set("lxb.last", phone);
+
+  busy = true; $("run").disabled = true;
+  $("caseId").textContent = caseId();
+  const deadline = setTimeout(() => { busy = false; $("run").disabled = false; }, TOTAL);
+
+  try {
+    log("› POST " + LOCAL + "  [+" + phone + "]");
+    let res = null;
+    for (let attempt = 1; attempt <= 2 && !res; attempt++){
+      try { res = await check("+" + phone); }
+      catch (e){
+        log("× attempt " + attempt + " — " + (e.name === "AbortError" ? "timeout" : (e.message || "failed")), "e");
+        if (attempt < 2) await sleep(700);
+      }
+    }
+    if (!res){ paintError("No response from the relay."); return; }
+
+    log("✓ HTTP " + res.status, res.ok ? "g" : "k");
+    if (!res.ok){
+      const why = (res.json && res.json.error) || ("HTTP " + res.status);
+      log("× " + why, "e");
+      paintError(String(why));
+      return;
+    }
+
+    const kind = interpret(res.json);
+    log(kind === "UNKNOWN" ? "? unrecognised body" : "✓ " + kind, kind === "UNKNOWN" ? "k" : "g");
+    paint(kind, phone, res.json || {}, res.txt);
+  } catch (e){
+    paintError("Unexpected: " + (e && e.message));
+  } finally {
+    clearTimeout(deadline);
+    busy = false; $("run").disabled = false;
+  }
+}
+
+/* ---------- wiring ---------- */
+$("run").addEventListener("click", run);
+$("phone").addEventListener("keydown", e => { if (e.key === "Enter") run(); });
+$("againBtn").addEventListener("click", run);
+$("rawBtn").addEventListener("click", () => $("rawBox").classList.toggle("on"));
+$("freeBtn").addEventListener("click", () => window.open("https://baron0.com/free", "_blank"));
+$("copyBtn").addEventListener("click", () => {
+  const line = "+" + (last ? last.phone : digits($("phone").value)) + " — " +
+               $("stampTxt").textContent + " (" + $("vStatus").textContent +
+               ", case " + $("caseId").textContent + ")";
+  const done = () => { $("copyBtn").textContent = "Copied";
+                       setTimeout(() => $("copyBtn").textContent = "Copy verdict", 1400); };
+  if (navigator.clipboard) navigator.clipboard.writeText(line).then(done, done);
+  else { $("rawBox").textContent = line; done(); }
+});
+$("curlBtn").addEventListener("click", () => {
+  const p = last ? last.phone : digits($("phone").value);
+  const cmd = "curl -i -X POST https://baron0.com/api/v2/check \\\n" +
+              "  -H 'Authorization: Bearer <your key>' \\\n" +
+              "  -H 'Content-Type: application/json' \\\n" +
+              "  -d '{\"number\":\"+" + p + "\"}'";
+  $("rawBox").textContent = cmd; $("rawBox").classList.add("on");
+  if (navigator.clipboard) navigator.clipboard.writeText(cmd).catch(() => {});
+});
+
+(function restore(){
+  const p = store.get("lxb.last");
+  if (p) $("phone").value = p;
+})();
+</script>
+</body>
+</html>
